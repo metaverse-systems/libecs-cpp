@@ -33,6 +33,17 @@ namespace ecs
           private:
             const Container *previous;
         };
+
+        /*! Holds the list that ComponentsGet() returns when there is nothing to return. The union keeps the
+         *  list from being destroyed: a container thread can still ask for components while the process
+         *  exits and static objects are destroyed. */
+        union EmptyList
+        {
+            ecs::EntityComponentList list;
+            EmptyList(): list() {}
+            ~EmptyList() {}
+        };
+        const EmptyList emptyList;
     }
 
     Container::Container(ecs::Manager *manager):
@@ -752,6 +763,21 @@ namespace ecs
     bool Container::ComponentHas(const std::string &entity, const std::string &type) const
     {
         return this->componentFind(entity, type) != nullptr;
+    }
+
+    const ecs::EntityComponentList &Container::ComponentsGet(const std::string &type) const
+    {
+        // An empty name is never valid, even if entries were written under it directly in the table.
+        if(type.empty())
+        {
+            return emptyList.list;
+        }
+        auto found = this->Components.find(type);
+        if(found == this->Components.end())
+        {
+            return emptyList.list;
+        }
+        return found->second;
     }
 
     void Container::ComponentDestroy(const std::string &entity, const std::string &type)

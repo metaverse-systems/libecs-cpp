@@ -290,6 +290,51 @@ namespace
     }
 }
 
+// This case must stay ahead of every other case that calls ComponentsGet(): it measures the first request
+// for a missing type name in the program, which a warm-up call would hide.
+TEST_CASE("The first request for an unused type name does not allocate", "[UpdateAllocation]")
+{
+    LookupWorld w;
+
+    allocationCount = 0;
+    measuring = true;
+    const auto &found = w.container->ComponentsGet(w.unusedKind);
+    measuring = false;
+    const std::size_t allocations = allocationCount.load();
+
+    REQUIRE(allocations == 0);
+    REQUIRE(found.empty());
+}
+
+TEST_CASE("Visiting a type name does not allocate", "[UpdateAllocation]")
+{
+    LookupWorld w;
+    constexpr int calls = 100000;
+    const std::string emptyKind;
+    std::size_t visited = 0;
+
+    auto visit = [&](const std::string &kind) {
+        for(const auto &[entity, component] : w.container->ComponentsGet(kind))
+            visited += component ? 1 : 0;
+    };
+
+    SECTION("used")
+    {
+        REQUIRE(allocationsOf(calls, [&]() { visit(w.kind); }) == 0);
+        REQUIRE(visited == 2 * (static_cast<std::size_t>(calls) + 1));
+    }
+    SECTION("unused")
+    {
+        REQUIRE(allocationsOf(calls, [&]() { visit(w.unusedKind); }) == 0);
+        REQUIRE(visited == 0);
+    }
+    SECTION("empty name")
+    {
+        REQUIRE(allocationsOf(calls, [&]() { visit(emptyKind); }) == 0);
+        REQUIRE(visited == 0);
+    }
+}
+
 TEST_CASE("Component lookup does not allocate", "[UpdateAllocation]")
 {
     LookupWorld w;

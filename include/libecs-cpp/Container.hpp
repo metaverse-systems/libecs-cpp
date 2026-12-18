@@ -253,6 +253,30 @@ namespace ecs
          *
          * Thread: container thread only. */
         bool ComponentHas(const std::string &entity, const std::string &type) const;
+        /*! Gives every component stored under the given type name, by entity handle.
+         *
+         * The result is empty when the type name has never been used, when no entity has a component of it
+         * any more, and when the name is empty. The entries cannot be added, removed or replaced through
+         * the result, but the components themselves can be changed. They are in no particular order.
+         *
+         * The call never throws, never changes the container and takes no lock. Unlike Components[type],
+         * which inserts an empty list for a type name it does not find, it leaves the table as it was.
+         * Given an existing std::string it does not allocate. A string literal longer than 15 characters
+         * allocates when it is converted to std::string, so code that runs every pass should hold its type
+         * names in std::string constants.
+         *
+         * A pointer in the result is null where Components[type][entity] left an empty slot, and the
+         * components can be of different classes. Check each one before using it; a
+         * std::dynamic_pointer_cast covers both cases.
+         *
+         * The result is for immediate use. Ask again in each pass, and after a component of this type name
+         * was added or removed, which includes removing an entity that has one. Do not add or remove
+         * components of this type name while going through the result: collect the entity handles first and
+         * make the changes after the loop. To keep one component, copy its shared_ptr; the object stays
+         * valid if the component is later replaced or removed.
+         *
+         * Thread: container thread only. */
+        const ecs::EntityComponentList &ComponentsGet(const std::string &type) const;
         /*! Removes the component with the given type name from the given entity. The arguments may be
          *  fields of the component being removed. An unknown entity or type name is a silent no-op.
          *

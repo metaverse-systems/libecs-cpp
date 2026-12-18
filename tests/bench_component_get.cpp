@@ -119,6 +119,36 @@ int main()
         }
     };
 
+    auto visitEntries = [&](const ecs::EntityComponentList &list) {
+        for(const auto &[entity, component] : list)
+        {
+            auto position = std::dynamic_pointer_cast<PositionLike>(component);
+            if(position)
+            {
+                checksum += position->x;
+            }
+        }
+    };
+    auto visitTable = [&]() {
+        auto type = container->Components.find(positionType);
+        if(type == container->Components.end())
+        {
+            return;
+        }
+        visitEntries(type->second);
+    };
+    auto visitComponentsGet = [&]() {
+        visitEntries(container->ComponentsGet(positionType));
+    };
+    // One request per handle, so that the figure is the time of a single request.
+    const std::string unusedType = "NeverUsed";
+    auto unusedName = [&]() {
+        for(std::size_t i = 0; i < handles.size(); i++)
+        {
+            checksum += static_cast<double>(container->ComponentsGet(unusedType).size());
+        }
+    };
+
     auto measure = [&](auto &&body) {
         body(); // warm-up
         auto start = std::chrono::steady_clock::now();
@@ -132,6 +162,9 @@ int main()
     double table = measure(tableIdiom);
     double get = measure(componentGet);
     double has = measure(componentHas);
+    double tableVisit = measure(visitTable);
+    double getVisit = measure(visitComponentsGet);
+    double unused = measure(unusedName);
 
     std::cout << "Checksum: " << checksum << std::endl;
     std::cout << std::fixed << std::setprecision(1);
@@ -139,6 +172,9 @@ int main()
     std::cout << "ComponentGet: " << get << " ns" << std::endl;
     std::cout << "ComponentHas: " << has << " ns" << std::endl;
     std::cout << "Per lookup: " << get << " ns" << std::endl;
+    std::cout << "Visit through find(), per entry: " << tableVisit << " ns" << std::endl;
+    std::cout << "Visit through ComponentsGet, per entry: " << getVisit << " ns" << std::endl;
+    std::cout << "ComponentsGet, unused name: " << unused << " ns" << std::endl;
 
     return 0;
 }

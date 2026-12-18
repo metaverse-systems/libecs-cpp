@@ -13,6 +13,7 @@
 #include <thread>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace
@@ -222,6 +223,87 @@ namespace
 
     template<class R>
     concept CanWrite = requires(R &r) { r.Data.push_back(0); };
+
+    /*! Concepts that ask whether the entries of a component list can be changed through the given type. */
+    template<class List>
+    concept CanInsert = requires(List &list, typename std::remove_const_t<List>::value_type entry) { list.insert(entry); };
+
+    template<class List>
+    concept CanErase = requires(List &list, const std::string &entity) { list.erase(entity); };
+
+    template<class List>
+    concept CanClear = requires(List &list) { list.clear(); };
+
+    template<class List>
+    concept CanIndex = requires(List &list, const std::string &entity) { list[entity]; };
+
+    template<class List>
+    concept CanAssignEntry = requires(List &list, std::shared_ptr<ecs::Component> other) { list.begin()->second = other; };
+
+    /*! Creates a TestComponent that is stored under the given type name. */
+    std::unique_ptr<TestComponent> named(const std::string &type)
+    {
+        auto component = std::make_unique<TestComponent>();
+        component->Type = type;
+        return component;
+    }
+
+    /*! The entries of a component list, sorted, so that two lists can be compared. */
+    std::vector<std::pair<std::string, const void *>> entriesOf(const ecs::EntityComponentList &list)
+    {
+        std::vector<std::pair<std::string, const void *>> result;
+        for(const auto &[entity, component] : list)
+        {
+            result.emplace_back(entity, component.get());
+        }
+        std::sort(result.begin(), result.end());
+        return result;
+    }
+
+    /*! Visits a type name in its update, then removes one component and adds another, and visits it again. */
+    class VisitSystem : public ecs::System
+    {
+      public:
+        explicit VisitSystem(const std::string &handle) : ecs::System(handle)
+        {
+            this->Timing.SetInterval(std::chrono::microseconds(0));
+        }
+
+        void Update() override
+        {
+            std::vector<std::string> expired;
+            for(const auto &[entity, component] : this->Container->ComponentsGet(this->type))
+            {
+                this->first.push_back(entity);
+                auto test = std::dynamic_pointer_cast<TestComponent>(component);
+                if(test && test->Value < 0)
+                {
+                    expired.push_back(entity);
+                }
+            }
+            for(const auto &entity : expired)
+            {
+                this->Container->ComponentDestroy(entity, this->type);
+            }
+            attach(this->Container->Entity("added"), std::make_unique<TestComponent>());
+
+            for(const auto &[entity, component] : this->Container->ComponentsGet(this->type))
+            {
+                this->second.push_back(entity);
+            }
+            std::sort(this->first.begin(), this->first.end());
+            std::sort(this->second.begin(), this->second.end());
+        }
+
+        nlohmann::json Export() const override
+        {
+            return nlohmann::json::object();
+        }
+
+        const std::string type = "TestComponent";
+        std::vector<std::string> first;
+        std::vector<std::string> second;
+    };
 }
 
 TEST_CASE("Lookup returns the stored component as its concrete kind", "[Access]")
@@ -932,4 +1014,237 @@ TEST_CASE("Misuse is rejected when the program is built", "[Access]")
     static_assert(!CanAttach<ecs::Container, std::unique_ptr<Plain>>);
 
     SUCCEED();
+}
+
+TEST_CASE("Asking for a type name gives every component stored under it", "[Access]")
+{
+    ecs::Manager manager;
+    auto *world = manager.Container("world");
+
+    SECTION("three of five entities")
+    {
+        std::vector<std::pair<std::string, const void *>> expected;
+        for(const std::string handle : {"e1", "e2", "e3", "e4", "e5"})
+        {
+            auto *entity = world->Entity(handle);
+            attach(entity, named("Other"));
+            if(handle == "e1" || handle == "e3" || handle == "e5")
+            {
+                expected.emplace_back(handle, attach(entity, std::make_unique<TestComponent>()).get());
+            }
+        }
+
+        REQUIRE(entriesOf(world->ComponentsGet("TestComponent")) == expected);
+        REQUIRE(entriesOf(world->ComponentsGet("TestComponent")) == expected);
+        REQUIRE(world->ComponentsGet("Other").size() == 5);
+    }
+
+    SECTION("components of two classes under one type name")
+    {
+        auto test = attach(world->Entity("e1"), std::make_unique<TestComponent>());
+        auto other = attach(world->Entity("e2"), std::make_unique<OtherComponent>());
+
+        const auto &found = world->ComponentsGet("TestComponent");
+        REQUIRE(found.size() == 2);
+        REQUIRE(found.at("e1").get() == test.get());
+        REQUIRE(found.at("e2").get() == other.get());
+        REQUIRE(std::dynamic_pointer_cast<TestComponent>(found.at("e1")));
+        REQUIRE(std::dynamic_pointer_cast<OtherComponent>(found.at("e2")));
+    }
+
+    SECTION("a type name never used")
+    {
+        attach(world->Entity("e1"), std::make_unique<TestComponent>());
+        REQUIRE_NOTHROW(world->ComponentsGet("NeverUsed"));
+        REQUIRE(world->ComponentsGet("NeverUsed").empty());
+        REQUIRE_FALSE(world->Components.contains("NeverUsed"));
+    }
+
+    SECTION("a type name whose components were all removed")
+    {
+        attach(world->Entity("e1"), std::make_unique<TestComponent>());
+        attach(world->Entity("e2"), std::make_unique<TestComponent>());
+        world->ComponentDestroy("e1", "TestComponent");
+        world->EntityDestroy("e2");
+        REQUIRE_NOTHROW(world->ComponentsGet("TestComponent"));
+        REQUIRE(world->ComponentsGet("TestComponent").empty());
+    }
+
+    SECTION("an empty name")
+    {
+        attach(world->Entity("e1"), std::make_unique<TestComponent>());
+        REQUIRE_NOTHROW(world->ComponentsGet(""));
+        REQUIRE(world->ComponentsGet("").empty());
+        REQUIRE_FALSE(world->Components.contains(""));
+    }
+
+    SECTION("a container with no entities")
+    {
+        REQUIRE_NOTHROW(world->ComponentsGet("TestComponent"));
+        REQUIRE(world->ComponentsGet("TestComponent").empty());
+        REQUIRE(world->Components.empty());
+    }
+}
+
+TEST_CASE("Ten thousand requests for type names leave the container identical", "[Access]")
+{
+    ecs::Manager manager;
+    auto *world = manager.Container("world");
+    for(const std::string handle : {"e1", "e2", "e3"})
+    {
+        attach(world->Entity(handle), std::make_unique<TestComponent>());
+    }
+    attach(world->Entity("e1"), named("Emptied"));
+    world->ComponentDestroy("e1", "Emptied");
+
+    auto exports = [&]() {
+        std::vector<nlohmann::json> result;
+        result.push_back(world->Export());
+        for(const std::string handle : {"e1", "e2", "e3"})
+        {
+            result.push_back(world->Entity(handle)->Export());
+        }
+        return result;
+    };
+
+    const auto tableBefore = snapshot(world);
+    const auto exportsBefore = exports();
+
+    const std::vector<std::string> types = {"TestComponent", "NeverUsed", "Emptied", ""};
+    std::size_t found = 0;
+    REQUIRE_NOTHROW([&]() {
+        for(std::size_t i = 0; i < 10000; i++)
+        {
+            found += world->ComponentsGet(types[i % types.size()]).size();
+        }
+    }());
+
+    REQUIRE(found == 2500 * 3);
+    REQUIRE(snapshot(world) == tableBefore);
+    REQUIRE(exports() == exportsBefore);
+    REQUIRE_FALSE(world->Components.contains("NeverUsed"));
+    REQUIRE_FALSE(world->Components.contains(""));
+}
+
+TEST_CASE("The entries for a type name are the stored components", "[Access]")
+{
+    ecs::Manager manager;
+    auto *world = manager.Container("world");
+    auto *entity = world->Entity("e1");
+    std::atomic<int> released{0};
+    attach(entity, std::make_unique<TestComponent>(&released));
+
+    SECTION("a change is visible to other readers")
+    {
+        for(const auto &[handle, component] : world->ComponentsGet("TestComponent"))
+        {
+            auto test = std::dynamic_pointer_cast<TestComponent>(component);
+            REQUIRE(test);
+            test->Value = 42;
+        }
+        REQUIRE(world->ComponentGet<TestComponent>("e1", "TestComponent")->Value == 42);
+    }
+
+    SECTION("a held component survives replacement")
+    {
+        auto held = std::dynamic_pointer_cast<TestComponent>(world->ComponentsGet("TestComponent").at("e1"));
+        REQUIRE(held);
+        held->Value = 7;
+        attach(entity, std::make_unique<TestComponent>());
+        REQUIRE(world->ComponentsGet("TestComponent").at("e1").get() != held.get());
+        REQUIRE(released.load() == 0);
+        REQUIRE(held->Value == 7);
+        held.reset();
+        REQUIRE(released.load() == 1);
+    }
+
+    SECTION("a held component survives removal")
+    {
+        auto held = std::dynamic_pointer_cast<TestComponent>(world->ComponentsGet("TestComponent").at("e1"));
+        REQUIRE(held);
+        held->Value = 7;
+        world->ComponentDestroy("e1", "TestComponent");
+        REQUIRE(world->ComponentsGet("TestComponent").empty());
+        REQUIRE(released.load() == 0);
+        REQUIRE(held->Value == 7);
+        held.reset();
+        REQUIRE(released.load() == 1);
+    }
+
+    SECTION("an empty slot is a null pointer")
+    {
+        world->Entity("e2");
+        world->Components["TestComponent"]["e2"] = nullptr;
+        const auto &found = world->ComponentsGet("TestComponent");
+        REQUIRE(found.size() == 2);
+        REQUIRE(found.contains("e2"));
+        REQUIRE(found.at("e2") == nullptr);
+        REQUIRE(found.at("e1") != nullptr);
+    }
+
+    SECTION("an entry stored under an empty name is not returned")
+    {
+        world->Components[""]["e1"] = std::make_shared<TestComponent>();
+        REQUIRE(world->ComponentsGet("").empty());
+        REQUIRE(world->Components.at("").size() == 1);
+    }
+}
+
+TEST_CASE("Entries cannot be changed through the result for a type name", "[Access]")
+{
+    using Result = std::remove_reference_t<decltype(std::declval<ecs::Container &>().ComponentsGet(std::string()))>;
+
+    static_assert(std::is_same_v<decltype(std::declval<const ecs::Container &>().ComponentsGet(std::string())),
+                                 const ecs::EntityComponentList &>);
+
+    static_assert(!CanInsert<Result>);
+    static_assert(!CanErase<Result>);
+    static_assert(!CanClear<Result>);
+    static_assert(!CanIndex<Result>);
+    static_assert(!CanAssignEntry<Result>);
+
+    // The same operations compile on a list that may be changed.
+    static_assert(CanInsert<ecs::EntityComponentList>);
+    static_assert(CanErase<ecs::EntityComponentList>);
+    static_assert(CanClear<ecs::EntityComponentList>);
+    static_assert(CanIndex<ecs::EntityComponentList>);
+    static_assert(CanAssignEntry<ecs::EntityComponentList>);
+
+    SUCCEED();
+}
+
+TEST_CASE("A system sees its own changes when it asks for a type name again", "[Access]")
+{
+    ecs::Manager manager;
+    auto *world = manager.Container("world");
+    attach(world->Entity("kept"), std::make_unique<TestComponent>());
+    auto expired = std::make_unique<TestComponent>();
+    expired->Value = -1;
+    attach(world->Entity("expired"), std::move(expired));
+    auto *system = static_cast<VisitSystem *>(world->System(std::make_unique<VisitSystem>("visit")));
+
+    world->Update();
+
+    REQUIRE(system->first == std::vector<std::string>{"expired", "kept"});
+    REQUIRE(system->second == std::vector<std::string>{"added", "kept"});
+}
+
+TEST_CASE("A result stays usable while other type names are added", "[Access]")
+{
+    ecs::Manager manager;
+    auto *world = manager.Container("world");
+    auto *entity = world->Entity("e1");
+    auto stored = attach(entity, std::make_unique<TestComponent>());
+
+    const auto &held = world->ComponentsGet("TestComponent");
+    const auto buckets = world->Components.bucket_count();
+    for(int i = 0; i < 1000; i++)
+    {
+        attach(entity, named("Other" + std::to_string(i)));
+    }
+
+    REQUIRE(world->Components.size() == 1001);
+    REQUIRE(world->Components.bucket_count() > buckets);
+    REQUIRE(held.size() == 1);
+    REQUIRE(held.at("e1").get() == stored.get());
 }
