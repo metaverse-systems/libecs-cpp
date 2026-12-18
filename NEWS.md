@@ -7,16 +7,15 @@ has to rebuild and how to migrate.
 
 Two numbers describe a release, and they answer different questions.
 
-**The package version** (`2.1.0`, in `configure.ac` and `package.json`) follows semantic versioning for the
+**The package version** (`2.2.0`, in `configure.ac` and `package.json`) follows semantic versioning for the
 source interface: a major number changes when programs have to be changed or rebuilt because the public
 headers or the layout of the classes changed, a minor number when something is added or the build and
-packaging change without touching the interface, and the last number for fixes. Release 2.1.0 is a minor
-release because the source interface and the class layout are the same as in 2.0.0. Consumers need a
-rebuild only because the shared library now carries a compatibility version that records what has been true
-since 2.0.0.
+packaging change without touching the interface, and the last number for fixes. Release 2.2.0 is a minor
+release because it adds a function and removes or changes nothing. Programs built against 2.1.0 need no
+rebuild.
 
 **The shared-library version** is the libtool triple `current:revision:age` in `src/Makefile.am`
-(`-version-info 2:0:0`). It decides the file name: on Linux the soname is `libecs-cpp.so.N` with
+(`-version-info 3:0:1`). It decides the file name: on Linux the soname is `libecs-cpp.so.N` with
 `N = current - age`, and on Windows the library is `libecs-cpp-N.dll`. The rule for changing it:
 
 * The soname major starts at the major number of the package, which is why it is `2` and not `0`.
@@ -31,6 +30,39 @@ since 2.0.0.
   the same commit.
 
 ## Release notes
+
+### 2.2.0
+
+Adds a read-only way to visit every component of one type name. Nothing is removed or changed, so this is a
+minor release (see [Versioning](#versioning)).
+
+**No rebuild is needed.** The shared library is still `libecs-cpp.so.2` (Windows: `libecs-cpp-2.dll`), and
+programs and plugins built against 2.1.0 run with 2.2.0 as they are. The full file name on Linux is now
+`libecs-cpp.so.2.1.0`. Its number comes from the shared-library version and is not the package version.
+
+Added:
+
+* `Container::ComponentsGet(type)` gives all the components stored under a type name, by entity handle. The
+  result is empty when the type name has never been used, when it has no components left and when the name
+  is empty. The call never throws, never changes the container, takes no lock and copies nothing. The rules
+  are in [Visiting every component of a type name](REFERENCE.md#visiting-every-component-of-a-type-name).
+
+The public table `Components` is unchanged, and programs that use it keep working. A loop that searches the
+table can be replaced:
+
+| Before | After |
+|---|---|
+| `auto found = this->Components->find(type);`, a check against `end()`, and a loop over `found->second` | `for(const auto &[entity, component] : this->Container->ComponentsGet(type))` |
+| A loop over `(*this->Components)[type]`, which inserts an empty entry for a type name it does not find | The same loop over `ComponentsGet(type)`, which inserts nothing |
+
+**A program or plugin that calls `ComponentsGet()` must require `ecs-cpp >= 2.2.0`**, for example with
+`PKG_CHECK_MODULES([LIBECS], [ecs-cpp >= 2.2.0])`. The name of the shared library is the same as in 2.1.0, so
+the loader does not refuse the older library, and the missing function shows up only at run time:
+
+* On Linux, a program that binds functions when they are first called stops at the first call of
+  `ComponentsGet()` with an "undefined symbol" error. One that binds them at start-up does not start, and a
+  plugin opened that way does not load.
+* On Windows, the program does not start, or the plugin does not load, because the DLL lacks the function.
 
 ### 2.1.0
 

@@ -21,7 +21,7 @@ fi
 
 # The files an installation holds, relative to the prefix, one per line, for each kind of host.
 # This is the install layout the consumers rely on. The shared library carries the compatibility major
-# version 2 in its file name: libecs-cpp.so.2 (the soname) and libecs-cpp.so.2.0.0 on Linux, and
+# version 2 in its file name: libecs-cpp.so.2 (the soname) and libecs-cpp.so.2.1.0 on Linux, and
 # libecs-cpp-2.dll on Windows. Major version 0 was shipped by earlier releases and is never accepted.
 headers="include/libecs-cpp/Clock.hpp
 include/libecs-cpp/Component.hpp
@@ -40,7 +40,7 @@ lib/libecs-cpp.a
 lib/libecs-cpp.la
 lib/libecs-cpp.so
 lib/libecs-cpp.so.2
-lib/libecs-cpp.so.2.0.0"
+lib/libecs-cpp.so.2.1.0"
 mingw_expected="$headers
 lib/libecs-cpp.a
 lib/libecs-cpp.dll.a

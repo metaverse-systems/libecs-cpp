@@ -110,6 +110,7 @@ g++ $(pkg-config --cflags ecs-cpp) main.cpp $(pkg-config --libs ecs-cpp) -o main
   standard puts its own `-std=` after the pkg-config flags.
 * The link flags are the library directory, `-lecs-cpp` and `-pthread`.
 * An Autoconf project requires the library with `PKG_CHECK_MODULES([LIBECS], [ecs-cpp >= 2.0.0])`.
+  A program that calls `Container::ComponentsGet()` requires `ecs-cpp >= 2.2.0`.
 * If the library is installed outside the default prefix, add `PREFIX/lib/pkgconfig` to `PKG_CONFIG_PATH`.
 
 The shared library is `libecs-cpp.so.2` on Linux and `libecs-cpp-2.dll` on Windows. The number changes
