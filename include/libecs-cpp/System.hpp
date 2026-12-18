@@ -279,7 +279,9 @@ namespace ecs
          * Thread: container thread only. */
         virtual nlohmann::json Export() const = 0;
         /*! The components of the system's container (Container::Components), or null before
-         *  registration.
+         *  registration. To go through all the components of a type name, use
+         *  this->Container->ComponentsGet(), and for the component of one entity
+         *  this->Container->ComponentGet(); neither inserts an entry for a name it does not find.
          *
          * Thread: container thread only. */
         ecs::TypeEntityComponentList *Components = nullptr;

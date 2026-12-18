@@ -417,9 +417,10 @@ namespace ecs
          *
          * Thread: any. */
         const std::string Handle;
-        /*! The components of the container, by type name and then by entity handle. Public so systems can
-         *  iterate it. Reading Components[type][entity] inserts an empty entry when the type or entity is
-         *  missing; ComponentGet() does not.
+        /*! The components of the container, by type name and then by entity handle. Reading
+         *  Components[type] or Components[type][entity] inserts an empty entry when the type or entity is
+         *  missing. Use ComponentsGet() to go through all the components of a type name and ComponentGet()
+         *  for the component of one entity; neither changes the table.
          *
          * Thread: container thread only. */
         ecs::TypeEntityComponentList Components;

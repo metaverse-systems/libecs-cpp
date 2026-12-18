@@ -43,7 +43,8 @@ namespace ecs
     typedef std::unordered_map<std::string, std::shared_ptr<ecs::Component>> EntityComponentList;
 
     /*! The components of a container, by type name and then by entity handle. Reading
-     *  Components[type][entity] inserts an empty entry when the type or entity is missing, while
-     *  Container::ComponentGet() and Entity::ComponentGet() leave the table unchanged. */
+     *  Components[type][entity] inserts an empty entry when the type or entity is missing. Use
+     *  Container::ComponentsGet() for all the components of a type name, and Container::ComponentGet() or
+     *  Entity::ComponentGet() for the component of one entity; they leave the table unchanged. */
     typedef std::unordered_map<std::string, ecs::EntityComponentList> TypeEntityComponentList;
 }

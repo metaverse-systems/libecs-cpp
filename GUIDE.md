@@ -99,9 +99,9 @@ Reference: [Entities, components and resources](REFERENCE.md#entities-components
 
 ## Step 3: a system that works on components
 
-`Update()` moves every entity that has a position and a velocity. A system reaches the components of its
-container through two members: `this->Components`, the table of all components by type name and entity
-handle, and `this->Container`, the container itself.
+`Update()` moves every entity that has a position and a velocity. A system reaches the components through
+its container, `this->Container`. `ComponentsGet()` gives all the components of one type name, by entity
+handle, and `ComponentGet()` gives the component of one entity.
 
 ```cpp
 void Update() override
@@ -109,10 +109,7 @@ void Update() override
     // Seconds since the previous update, capped so that one long stall is not applied in one go.
     double seconds = std::min(this->ElapsedSecondsGet(), 0.25) * this->speed;
 
-    auto positions = this->Components->find(this->positionType);
-    if(positions == this->Components->end()) return;
-
-    for(auto &[entity, component] : positions->second)
+    for(const auto &[entity, component] : this->Container->ComponentsGet(this->positionType))
     {
         auto position = std::dynamic_pointer_cast<PositionComponent>(component);
         auto velocity = this->Container->ComponentGet<VelocityComponent>(entity, this->velocityType);
@@ -130,13 +127,14 @@ Three things to notice:
   result does not depend on how often the system runs.
 * `ComponentGet<VelocityComponent>(entity, type)` returns an empty pointer when the entity has no
   velocity, so the loop skips that entity.
-* The table is searched with `find()`. Writing `(*this->Components)["PositionComponent"]` would insert an
-  empty entry when the type name is missing.
+* `ComponentsGet(type)` gives an empty result when no entity has a position, so the loop needs no special
+  case. It never changes the container. Use the result at once and ask again in the next update.
 
 The type names are held in `std::string` members (`positionType`, `velocityType`) so that the lookups do
 not build a string on every pass. `speed` is a `double` member that starts at 1; step 5 changes it.
 
-Reference: [Looking a component up](REFERENCE.md#looking-a-component-up), [Elapsed time](REFERENCE.md#elapsed-time).
+Reference: [Visiting every component of a type name](REFERENCE.md#visiting-every-component-of-a-type-name),
+[Looking a component up](REFERENCE.md#looking-a-component-up), [Elapsed time](REFERENCE.md#elapsed-time).
 
 ## Step 4: a timer
 
@@ -151,18 +149,17 @@ MovementSystem() : ecs::System("MovementSystem")
 
 void Report()
 {
-    auto positions = this->Components->find(this->positionType);
-    if(positions == this->Components->end()) return;
-
-    for(auto &[entity, component] : positions->second)
+    for(const auto &[entity, component] : this->Container->ComponentsGet(this->positionType))
     {
+        if(!component) continue;
         this->Log(entity + " is at " + component->Export().dump());
     }
 }
 ```
 
 The timer first fires one second after it was added, and then every second. `this->Log()` writes a line
-with the system's handle in front.
+with the system's handle in front. The check for an empty pointer is needed only if a program writes to the
+container's public component table directly, which can leave an entry without a component.
 
 Reference: [Timers](REFERENCE.md#timers), [Logging](REFERENCE.md#logging).
 
@@ -287,10 +284,7 @@ class MovementSystem : public ecs::System
         // Seconds since the previous update, capped so that one long stall is not applied in one go.
         double seconds = std::min(this->ElapsedSecondsGet(), 0.25) * this->speed;
 
-        auto positions = this->Components->find(this->positionType);
-        if(positions == this->Components->end()) return;
-
-        for(auto &[entity, component] : positions->second)
+        for(const auto &[entity, component] : this->Container->ComponentsGet(this->positionType))
         {
             auto position = std::dynamic_pointer_cast<PositionComponent>(component);
             auto velocity = this->Container->ComponentGet<VelocityComponent>(entity, this->velocityType);
@@ -310,11 +304,9 @@ class MovementSystem : public ecs::System
 
     void Report()
     {
-        auto positions = this->Components->find(this->positionType);
-        if(positions == this->Components->end()) return;
-
-        for(auto &[entity, component] : positions->second)
+        for(const auto &[entity, component] : this->Container->ComponentsGet(this->positionType))
         {
+            if(!component) continue;
             this->Log(entity + " is at " + component->Export().dump());
         }
     }

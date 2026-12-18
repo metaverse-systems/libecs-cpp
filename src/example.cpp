@@ -101,12 +101,8 @@ class PhysicsSystem : public ecs::System
         static const std::string positionType = "PositionComponent";
         static const std::string velocityType = "VelocityComponent";
 
-        // Look the type up with find(): indexing a missing type would insert an empty entry
-        auto positions = this->Components->find(positionType);
-        if(positions == this->Components->end()) return;
-
-        // Iterate over PositionComponents
-        for(auto &[entity, pcomponent] : positions->second)
+        // Visit every PositionComponent; the result is empty when no entity has one
+        for(const auto &[entity, pcomponent] : this->Container->ComponentsGet(positionType))
         {
             // Cast to PositionComponent class
             auto pos = std::dynamic_pointer_cast<PositionComponent>(pcomponent);

@@ -538,8 +538,51 @@ Inside a system, the container is `this->Container`.
   converts without allocating and a longer one allocates, so code that runs every pass should keep its
   type names in `std::string` constants.
 * The public table `Components[type][entity]` inserts an empty entry for a type name or entity it does
-  not find, as `std::unordered_map::operator[]` does. To read without inserting, use `ComponentGet()`, or
-  `find()` or `at()` on the table.
+  not find, as `std::unordered_map::operator[]` does. To read without inserting, use `ComponentGet()` for
+  one entity and [`ComponentsGet()`](#visiting-every-component-of-a-type-name) for a whole type name.
+
+### Visiting every component of a type name
+
+`Container::ComponentsGet(type)` gives all the components stored under a type name, by entity handle.
+Inside a system:
+
+```cpp
+for(const auto &[entity, component] : this->Container->ComponentsGet(this->positionType))
+{
+    auto position = std::dynamic_pointer_cast<PositionComponent>(component);
+    if(!position) continue;
+    position->x += 1;
+}
+```
+
+Do not add or remove components of the type name inside the loop. Collect the entity handles first:
+
+```cpp
+std::vector<std::string> expired;
+for(const auto &[entity, component] : this->Container->ComponentsGet(this->effectType))
+{
+    auto effect = std::dynamic_pointer_cast<EffectComponent>(component);
+    if(effect && effect->finished) expired.push_back(entity);
+}
+for(const auto &entity : expired) this->Container->ComponentDestroy(entity, this->effectType);
+```
+
+* The result has every entry stored under the type name and no others, in no particular order. It is empty
+  when the type name has never been used, when no entity has a component of it any more, and when the name
+  is empty.
+* The call never throws, never changes the container and takes no lock. Like the single-entity lookups, it
+  belongs to the container thread.
+* Entries cannot be added, removed or replaced through the result; code that tries does not compile. The
+  components themselves can be changed.
+* Check each component before using it. The pointer is null where direct use of the public table left an
+  empty slot, and components of different classes can share a type name. The cast above covers both.
+* The result is for immediate use. Ask again in each pass, and after adding or removing a component of that
+  type name, which includes removing an entity that has one. The library does not detect a result that is
+  used for too long or a change made during a loop.
+* To keep one component, copy its `shared_ptr`. The object stays valid after the component is replaced or
+  removed.
+* Given an existing `std::string` the call does not allocate. A string literal longer than 15 characters
+  allocates when it is converted.
 
 ### Resources
 
@@ -808,9 +851,9 @@ by one thread at a time. Container code runs on the container thread, so it need
 | `Container::Update()`, `SystemsInitialize()` | Container thread | One thread at a time. |
 | `Container::System()`, `SystemDestroy()` | Container thread | |
 | `Container::Entity()`, `EntityDestroy()`, `Component()`, `ComponentDestroy()` | Container thread | |
-| `Container::ComponentGet()`, `ComponentHas()` | Container thread | Take no lock and change nothing. |
+| `Container::ComponentGet()`, `ComponentHas()`, `ComponentsGet()` | Container thread | Take no lock and change nothing. |
 | `Container::ResourceAdd()`, `Resources()`, `ResourceGet()`, `Export()` | Container thread | |
-| `Container::Entities`, `Components`, `Systems` | Container thread | Public so systems can iterate them. |
+| `Container::Entities`, `Components`, `Systems` | Container thread | Public so systems can iterate them. To visit the components of a type name, use `ComponentsGet()`. |
 | `Container::~Container()` | Exclusive | Discards pending deferred functions, stops and joins the thread, shuts every started system down. |
 | `System::MessageSubmit(message)` | Any thread | The system must be alive. Sending through `Container` or `Manager` is safe against removal; a direct pointer is not. |
 | `System::Handle` | Any thread | Never changes after construction. |
